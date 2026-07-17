@@ -7,7 +7,9 @@ name = "forge-code"
 version = "0.1.0"
 description = "Forge Code — small local coding agent for DeepSeek, OpenAI-compatible, Anthropic-compatible, and Ollama models"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+  "pydantic>=2.7,<3",
+]
 
 [project.scripts]
 forge-code = "forge_code.cli:main"

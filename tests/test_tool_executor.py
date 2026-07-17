@@ -1,5 +1,5 @@
 from forge_code import FakeModelClient, Pico, SessionStore, WorkspaceContext
-from forge_code.tool_executor import ToolExecutor, ToolExecutionResult
+from forge_code.tool_executor import ToolExecutionMetadata, ToolExecutor, ToolExecutionResult
 
 
 def build_agent(tmp_path):
@@ -20,6 +20,7 @@ def test_tool_executor_returns_content_and_metadata_without_side_channel(tmp_pat
     result = ToolExecutor(agent).execute("read_file", {"path": "README.md", "start": 1, "end": 1})
 
     assert isinstance(result, ToolExecutionResult)
+    assert isinstance(result.metadata, ToolExecutionMetadata)
     assert "# README.md" in result.content
     assert result.metadata["tool_status"] == "ok"
     assert result.metadata["read_only"] is True
@@ -33,3 +34,17 @@ def test_pico_run_tool_keeps_compatibility_metadata(tmp_path):
 
     assert "# README.md" in content
     assert agent._last_tool_result_metadata["tool_status"] == "ok"
+
+
+def test_tool_executor_preserves_structured_validation_failure(tmp_path):
+    agent = build_agent(tmp_path)
+
+    result = ToolExecutor(agent).execute(
+        "read_file",
+        {"path": "README.md", "start": True, "end": 1},
+    )
+
+    assert result.metadata.tool_status == "rejected"
+    assert result.metadata.tool_error_code == "invalid_arguments"
+    assert result.metadata.validation_issues
+    assert result.metadata.validation_issues[0]["loc"] == ["start"]

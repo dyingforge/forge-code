@@ -1,12 +1,7 @@
-"""一次 ask() 运行过程中的状态机快照。
-
-它回答的是：这次用户请求当前进行到哪了、调了多少次工具、最后为什么停下。
-这个对象会被不断写入 task_state.json，供运行中观察和运行后复盘。
-"""
-
-from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
+
+from .contracts.base import StrictModel
 
 STATUS_RUNNING = "running"
 STATUS_COMPLETED = "completed"
@@ -24,8 +19,7 @@ STOP_REASON_PERSISTENCE_ERROR = "persistence_error"
 STOP_REASON_RESUME_LOAD_ERROR = "resume_load_error"
 
 
-@dataclass
-class TaskState:
+class TaskState(StrictModel):
     run_id: str
     task_id: str
     user_request: str
@@ -46,33 +40,18 @@ class TaskState:
 
     @classmethod
     def from_dict(cls, data):
-        return cls(
-            run_id=str(data.get("run_id", "")),
-            task_id=str(data.get("task_id", "")),
-            user_request=str(data.get("user_request", "")),
-            status=str(data.get("status", STATUS_RUNNING)),
-            tool_steps=int(data.get("tool_steps", 0)),
-            attempts=int(data.get("attempts", 0)),
-            last_tool=str(data.get("last_tool", "")),
-            stop_reason=str(data.get("stop_reason", "")),
-            final_answer=str(data.get("final_answer", "")),
-            checkpoint_id=str(data.get("checkpoint_id", "")),
-            resume_status=str(data.get("resume_status", "")),
-        )
+        return cls.model_validate(data)
 
     def record_attempt(self):
-        # attempt 统计的是“模型被调用了几轮”，不等于 tool_steps。
         self.attempts += 1
         return self
 
     def record_tool(self, name):
-        # tool_steps 只统计真正进入执行阶段的工具调用次数。
         self.tool_steps += 1
         self.last_tool = str(name or "")
         return self
 
     def stop(self, stop_reason, status=STATUS_STOPPED, final_answer=""):
-        # stop_reason 和 status 分开存，是为了区分“怎么停的”和“停下时是什么状态”。
         self.status = status
         self.stop_reason = stop_reason
         if final_answer != "":
@@ -95,16 +74,4 @@ class TaskState:
         return self
 
     def to_dict(self):
-        return {
-            "run_id": self.run_id,
-            "task_id": self.task_id,
-            "user_request": self.user_request,
-            "status": self.status,
-            "tool_steps": self.tool_steps,
-            "attempts": self.attempts,
-            "last_tool": self.last_tool,
-            "stop_reason": self.stop_reason,
-            "final_answer": self.final_answer,
-            "checkpoint_id": self.checkpoint_id,
-            "resume_status": self.resume_status,
-        }
+        return self.model_dump()

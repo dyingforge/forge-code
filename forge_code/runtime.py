@@ -25,6 +25,10 @@ from .session_store import SessionStore
 from .tool_context import ToolContext
 from .tool_executor import ToolExecutor
 from . import tools as toolkit
+from .contracts.versions import SESSION_SCHEMA_VERSION
+from .validation.input_validator import validate_tool_call
+from .validation.errors import PathEscapeError
+from .validation.output_parser import parse_model_text
 from .workspace import IGNORED_PATH_NAMES, MAX_HISTORY, WorkspaceContext, clip, now
 
 DEFAULT_SHELL_ENV_ALLOWLIST = ("HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "PWD", "SHELL", "TERM", "TMPDIR", "TMP", "TEMP", "USER")
@@ -89,9 +93,10 @@ class ForgeCode:
         self.allowed_tools = self._normalize_allowed_tools(allowed_tools)
         self.run_store = run_store or RunStore(resolve_state_root(workspace.repo_root) / "runs")
         self.session = session or {
+            "schema_version": SESSION_SCHEMA_VERSION,
             "id": datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6],
             "created_at": now(),
-            "workspace_root": workspace.repo_root,
+            "workspace_root": str(workspace.repo_root),
             "history": [],
             "memory": memorylib.default_memory_state(),
         }
@@ -132,8 +137,11 @@ class ForgeCode:
         )
 
     def _ensure_session_shape(self):
+        self.session.setdefault("schema_version", SESSION_SCHEMA_VERSION)
         self.session.setdefault("history", [])
         self.session.setdefault("memory", memorylib.default_memory_state())
+        if "workspace_root" in self.session:
+            self.session["workspace_root"] = str(self.session["workspace_root"])
         checkpoints = self.session.setdefault("checkpoints", {})
         if not isinstance(checkpoints, dict):
             checkpoints = {}
@@ -206,7 +214,8 @@ class ForgeCode:
         return tool_signature(self.tools)
 
     def build_prefix(self):
-        return build_prompt_prefix(workspace=self.workspace, tools=self.tools)
+        native_tools = bool(getattr(self.model_client, "supports_native_tools", False))
+        return build_prompt_prefix(workspace=self.workspace, tools=self.tools, native_tools=native_tools)
 
     def _apply_prefix_state(self, prefix_state):
         self.prefix_state = prefix_state
@@ -546,13 +555,23 @@ class ForgeCode:
         return self.execute_tool(name, args).content
 
     def repeated_tool_call(self, name, args):
-        # agent 很常见的一种坏循环，是在没有新信息的情况下反复发起同一调用。
-        # 这里提前挡掉最简单的这种循环。
         tool_events = [item for item in self.session["history"] if item["role"] == "tool"]
         if len(tool_events) < 2:
             return False
         recent = tool_events[-2:]
-        return all(item["name"] == name and item["args"] == args for item in recent)
+        try:
+            normalized = validate_tool_call(name, args).args.model_dump()
+        except Exception:
+            normalized = dict(args or {})
+        comparable = []
+        for item in recent:
+            if item["name"] != name:
+                return False
+            try:
+                comparable.append(validate_tool_call(name, item.get("args", {})).args.model_dump())
+            except Exception:
+                comparable.append(dict(item.get("args") or {}))
+        return all(item == normalized for item in comparable)
 
     @staticmethod
     def new_task_id():
@@ -602,6 +621,13 @@ class ForgeCode:
 
     def spawn_delegate(self, args):
         task = str(args.get("task", "")).strip()
+        child_allowed_tools = [
+            name
+            for name, tool in self.tools.items()
+            if name != "delegate" and not tool["risky"]
+        ]
+        if not child_allowed_tools:
+            raise ValueError("delegate has no permitted read-only tools")
         child = Pico(
             model_client=self.model_client,
             workspace=self.workspace,
@@ -615,6 +641,7 @@ class ForgeCode:
             read_only=True,
             secret_env_names=self.secret_env_names,
             shell_env_allowlist=self.shell_env_allowlist,
+            allowed_tools=child_allowed_tools,
         )
         # 委派的目标是“调查”，不是“放权执行”。
         # 子 agent 以只读方式运行、步数更少，最后只把结论文本返回给父 agent。
@@ -658,123 +685,42 @@ class ForgeCode:
 
     @staticmethod
     def parse(raw):
-        """把模型原始输出解析成 runtime 可执行的动作或最终答案。
-
-        为什么存在：
-        模型输出首先是自然语言文本，而 runtime 需要的是结构化决策：
-        “这是工具调用”还是“这是最终答案”。如果没有这层解析，后面的工具校验、
-        审批和执行链路就没法可靠工作。
-
-        输入 / 输出：
-        - 输入：模型返回的原始文本 `raw`
-        - 输出：`(kind, payload)`，其中 `kind` 可能是 `tool`、`final`、`retry`
-
-        在 agent 链路里的位置：
-        它位于 `model_client.complete()` 之后、`run_tool()` 之前，是模型输出
-        进入平台控制流的第一道结构化关口。
-        """
-        raw = str(raw)
-        # 这里支持两种工具格式：
-        # 1. <tool>...</tool> 里包 JSON，适合简短调用
-        # 2. XML 风格属性/子标签，适合写文件这类多行内容
-        if "<tool>" in raw and ("<final>" not in raw or raw.find("<tool>") < raw.find("<final>")):
-            body = Pico.extract(raw, "tool")
-            try:
-                payload = json.loads(body)
-            except Exception:
-                return "retry", Pico.retry_notice("model returned malformed tool JSON")
-            if not isinstance(payload, dict):
-                return "retry", Pico.retry_notice("tool payload must be a JSON object")
-            if not str(payload.get("name", "")).strip():
-                return "retry", Pico.retry_notice("tool payload is missing a tool name")
-            args = payload.get("args", {})
-            if args is None:
-                payload["args"] = {}
-            elif not isinstance(args, dict):
-                return "retry", Pico.retry_notice()
-            return "tool", payload
-        if "<tool" in raw and ("<final>" not in raw or raw.find("<tool") < raw.find("<final>")):
-            payload = Pico.parse_xml_tool(raw)
-            if payload is not None:
-                return "tool", payload
-            return "retry", Pico.retry_notice()
-        if "<final>" in raw:
-            final = Pico.extract(raw, "final").strip()
-            if final:
-                return "final", final
-            return "retry", Pico.retry_notice("model returned an empty <final> answer")
-        raw = raw.strip()
-        if raw:
-            return "final", raw
-        return "retry", Pico.retry_notice("model returned an empty response")
+        action = parse_model_text(raw)
+        if action.kind == "tool":
+            return "tool", {"name": action.name, "args": action.arguments}
+        if action.kind == "final":
+            return "final", action.text
+        return "retry", action.notice
 
     @staticmethod
     def retry_notice(problem=None):
-        prefix = "Runtime notice"
-        if problem:
-            prefix += f": {problem}"
-        else:
-            prefix += ": model returned malformed tool output"
-        return (
-            f"{prefix}. Reply with a valid <tool> call or a non-empty <final> answer. "
-            'For multi-line files, prefer <tool name="write_file" path="file.py"><content>...</content></tool>.'
-        )
+        from .validation.output_parser import _retry_notice
+
+        return _retry_notice(problem)
 
     @staticmethod
     def parse_xml_tool(raw):
-        match = re.search(r"<tool(?P<attrs>[^>]*)>(?P<body>.*?)</tool>", raw, re.S)
-        if not match:
-            return None
-        attrs = Pico.parse_attrs(match.group("attrs"))
-        name = str(attrs.pop("name", "")).strip()
-        if not name:
-            return None
+        from .validation.output_parser import _parse_xml_tool
 
-        body = match.group("body")
-        args = dict(attrs)
-        for key in ("content", "old_text", "new_text", "command", "task", "pattern", "path"):
-            if f"<{key}>" in body:
-                args[key] = Pico.extract_raw(body, key)
-
-        body_text = body.strip("\n")
-        if name == "write_file" and "content" not in args and body_text:
-            args["content"] = body_text
-        if name == "delegate" and "task" not in args and body_text:
-            args["task"] = body_text.strip()
-        return {"name": name, "args": args}
+        return _parse_xml_tool(raw)
 
     @staticmethod
     def parse_attrs(text):
-        attrs = {}
-        for match in re.finditer(r"""([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:"([^"]*)"|'([^']*)')""", text):
-            attrs[match.group(1)] = match.group(2) if match.group(2) is not None else match.group(3)
-        return attrs
+        from .validation.output_parser import _parse_attrs
+
+        return _parse_attrs(text)
 
     @staticmethod
     def extract(text, tag):
-        start_tag = f"<{tag}>"
-        end_tag = f"</{tag}>"
-        start = text.find(start_tag)
-        if start == -1:
-            return text
-        start += len(start_tag)
-        end = text.find(end_tag, start)
-        if end == -1:
-            return text[start:].strip()
-        return text[start:end].strip()
+        from .validation.output_parser import _extract
+
+        return _extract(text, tag)
 
     @staticmethod
     def extract_raw(text, tag):
-        start_tag = f"<{tag}>"
-        end_tag = f"</{tag}>"
-        start = text.find(start_tag)
-        if start == -1:
-            return text
-        start += len(start_tag)
-        end = text.find(end_tag, start)
-        if end == -1:
-            return text[start:]
-        return text[start:end]
+        from .validation.output_parser import _extract_raw
+
+        return _extract_raw(text, tag)
 
     def reset(self):
         self.session["history"] = []
@@ -790,7 +736,7 @@ class ForgeCode:
         # 所有文件类工具都被锚定在 workspace root 之下。
         # 这样既能防住 "../" 逃逸，也能防住符号链接解析后跳出仓库。
         if os.path.commonpath([str(self.root), str(resolved)]) != str(self.root):
-            raise ValueError(f"path escapes workspace: {raw_path}")
+            raise PathEscapeError(f"path escapes workspace: {raw_path}")
         return resolved
 
 

@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from ..contracts.evaluation import Benchmark
+from ..contracts.versions import BENCHMARK_SCHEMA_VERSION, CHECKPOINT_SCHEMA_VERSION
 from ..features import memory as memorylib
 from ..providers.clients import FakeModelClient
 from ..config import resolve_state_root
@@ -17,7 +19,6 @@ from ..task_state import STOP_REASON_FINAL_ANSWER_RETURNED
 from ..tools import legal_tool_names
 from ..workspace import WorkspaceContext
 
-BENCHMARK_SCHEMA_VERSION = 1
 DEFAULT_BENCHMARK_PATH = Path("benchmarks/coding_tasks.json")
 DEFAULT_ARTIFACT_PATH = Path("benchmarks/benchmark-v1.json")
 DEFAULT_HARNESS_REGRESSION_V2_ARTIFACT_PATH = Path("artifacts/harness-regression-v2.json")
@@ -27,18 +28,6 @@ DEFAULT_TEMPERATURE = 0.0
 DEFAULT_TOP_P = 1.0
 DEFAULT_MAX_NEW_TOKENS = 64
 DEFAULT_TIMEZONE = "Asia/Shanghai"
-
-REQUIRED_BENCHMARK_KEYS = ("schema_version", "tasks")
-REQUIRED_TASK_KEYS = (
-    "id",
-    "prompt",
-    "fixture_repo",
-    "allowed_tools",
-    "step_budget",
-    "expected_artifact",
-    "verifier",
-    "category",
-)
 
 TASK_FIXTURE_ARTIFACTS = {
     "bench_repo_readme": "README.md",
@@ -163,76 +152,22 @@ def _fixture_snapshot_id(fixture_paths):
 
 
 def validate_benchmark(data, repo_root=None):
-    if not isinstance(data, dict):
-        raise ValueError("benchmark must be a mapping")
-
-    missing = [key for key in REQUIRED_BENCHMARK_KEYS if key not in data]
-    if missing:
-        raise ValueError(f"benchmark is missing required keys: {', '.join(missing)}")
-
-    if int(data.get("schema_version", 0)) != BENCHMARK_SCHEMA_VERSION:
-        raise ValueError("unsupported benchmark schema_version")
-
-    tasks = data.get("tasks")
-    if not isinstance(tasks, list) or not tasks:
-        raise ValueError("benchmark tasks must be a non-empty list")
-
+    benchmark = Benchmark.model_validate(data)
     repo_root = Path(repo_root or Path.cwd()).resolve()
-    seen_ids = set()
     normalized_tasks = []
-    for index, task in enumerate(tasks):
-        if not isinstance(task, dict):
-            raise ValueError(f"benchmark task at index {index} must be a mapping")
-
-        missing_task_keys = [key for key in REQUIRED_TASK_KEYS if key not in task]
-        if missing_task_keys:
-            raise ValueError(
-                f"benchmark task {task.get('id', index)!r} is missing required keys: {', '.join(missing_task_keys)}"
-            )
-
-        task_id = str(task["id"]).strip()
-        if not task_id:
-            raise ValueError(f"benchmark task at index {index} has an empty id")
-        if task_id in seen_ids:
-            raise ValueError(f"duplicate benchmark task id: {task_id}")
-        seen_ids.add(task_id)
-
-        fixture_repo = repo_root / str(task["fixture_repo"])
+    valid_tools = legal_tool_names()
+    for task in benchmark.tasks:
+        fixture_repo = repo_root / task.fixture_repo
         if not fixture_repo.is_dir():
-            raise ValueError(f"benchmark task {task_id} fixture repo does not exist: {task['fixture_repo']}")
-
-        allowed_tools = task["allowed_tools"]
-        if not isinstance(allowed_tools, list) or not allowed_tools:
-            raise ValueError(f"benchmark task {task_id} allowed_tools must be a non-empty list")
-        valid_tools = legal_tool_names()
-        normalized_allowed_tools = []
-        for tool in allowed_tools:
-            tool_name = str(tool).strip()
-            if not tool_name:
-                raise ValueError(f"benchmark task {task_id} has an empty allowed_tools entry")
-            if tool_name not in valid_tools:
-                raise ValueError(f"benchmark task {task_id} has an unknown allowed_tools entry: {tool_name}")
-            normalized_allowed_tools.append(tool_name)
-
-        step_budget = int(task["step_budget"])
-        if step_budget < 1:
-            raise ValueError(f"benchmark task {task_id} step_budget must be positive")
-
-        normalized_task = dict(task)
-        normalized_task["id"] = task_id
-        normalized_task["prompt"] = str(task["prompt"]).strip()
-        normalized_task["fixture_repo"] = str(task["fixture_repo"]).strip()
-        normalized_task["allowed_tools"] = normalized_allowed_tools
-        normalized_task["step_budget"] = step_budget
-        normalized_task["expected_artifact"] = str(task["expected_artifact"]).strip()
-        normalized_task["verifier"] = str(task["verifier"]).strip()
-        normalized_task["category"] = str(task["category"]).strip()
-        normalized_tasks.append(normalized_task)
-
-    normalized = dict(data)
-    normalized["schema_version"] = BENCHMARK_SCHEMA_VERSION
-    normalized["tasks"] = normalized_tasks
-    return normalized
+            raise ValueError(f"benchmark task {task.id} fixture repo does not exist: {task.fixture_repo}")
+        unknown = [name for name in task.allowed_tools if name not in valid_tools]
+        if unknown:
+            raise ValueError(f"benchmark task {task.id} has an unknown allowed_tools entry: {unknown[0]}")
+        normalized_tasks.append(task.model_dump())
+    return {
+        "schema_version": BENCHMARK_SCHEMA_VERSION,
+        "tasks": normalized_tasks,
+    }
 
 
 def load_benchmark(path=DEFAULT_BENCHMARK_PATH, repo_root=None):
@@ -285,7 +220,7 @@ def _checkpoint_payload(
     return {
         "checkpoint_id": checkpoint_id,
         "parent_checkpoint_id": "",
-        "schema_version": "phase1-v1" if schema_version == BENCHMARK_SCHEMA_VERSION else str(schema_version),
+        "schema_version": CHECKPOINT_SCHEMA_VERSION if schema_version == BENCHMARK_SCHEMA_VERSION else str(schema_version),
         "created_at": "2026-04-15T08:00:00+00:00",
         "current_goal": current_goal,
         "completed": [],

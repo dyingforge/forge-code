@@ -1,12 +1,9 @@
-"""运行工件落盘。
-
-session.json 负责保存“可恢复的会话状态”；RunStore 负责保存“单次运行的审计工件”，
-例如 task_state、trace 和 report。两者分开后，恢复现场和复盘证据不会混在一起。
-"""
-
 import json
 import tempfile
 from pathlib import Path
+
+from .contracts.artifacts import Report, TapeEntry, TraceEvent
+from .task_state import TaskState
 
 
 def _run_id(value):
@@ -36,8 +33,6 @@ class RunStore:
         return self.run_dir(run_id) / "report.json"
 
     def start_run(self, task_state):
-        # 每次 ask() 都会生成一个 run 目录。
-        # 这样一次用户请求对应一组独立工件，后续排查更容易。
         run_dir = self.run_dir(task_state)
         run_dir.mkdir(parents=True, exist_ok=True)
         self.write_task_state(task_state)
@@ -46,24 +41,25 @@ class RunStore:
     def write_task_state(self, task_state):
         path = self.task_state_path(task_state)
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._write_json_atomic(path, task_state.to_dict())
+        validated = TaskState.model_validate(task_state.to_dict() if hasattr(task_state, "to_dict") else task_state)
+        self._write_json_atomic(path, validated.model_dump())
         return path
 
     def append_trace(self, task_state, event):
         path = self.trace_path(task_state)
         path.parent.mkdir(parents=True, exist_ok=True)
-        # trace 采用 jsonl 追加写入，原因是 agent 运行过程是流式事件序列，
-        # 逐条落盘比“最后一次性写整份 trace”更稳，也更适合调试。
+        payload = TraceEvent.model_validate(event).model_dump(exclude_defaults=True)
         with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(event, sort_keys=True, ensure_ascii=True))
+            handle.write(json.dumps(payload, sort_keys=True, ensure_ascii=True))
             handle.write("\n")
         return path
 
     def append_tape(self, task_state, entry):
         path = self.replay_tape_path(task_state)
         path.parent.mkdir(parents=True, exist_ok=True)
+        payload = TapeEntry.model_validate(entry).model_dump(exclude_defaults=True)
         with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(entry, sort_keys=True, ensure_ascii=True))
+            handle.write(json.dumps(payload, sort_keys=True, ensure_ascii=True))
             handle.write("\n")
         return path
 
@@ -71,23 +67,26 @@ class RunStore:
         path = self.replay_tape_path(run_id)
         if not path.exists():
             return []
-        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return [
+            TapeEntry.model_validate_json(line).model_dump(exclude_defaults=True)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
 
     def write_report(self, task_state, report):
         path = self.report_path(task_state)
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._write_json_atomic(path, report)
+        validated = Report.model_validate(report)
+        self._write_json_atomic(path, validated.model_dump())
         return path
 
     def load_task_state(self, task_id):
-        return json.loads(self.task_state_path(task_id).read_text(encoding="utf-8"))
+        return TaskState.model_validate_json(self.task_state_path(task_id).read_text(encoding="utf-8")).model_dump()
 
     def load_report(self, task_id):
-        return json.loads(self.report_path(task_id).read_text(encoding="utf-8"))
+        return Report.model_validate_json(self.report_path(task_id).read_text(encoding="utf-8")).model_dump()
 
     def _write_json_atomic(self, path, payload):
-        # 原子写：先写临时文件，再 replace。
-        # 这样即使中途异常，也不容易留下半截 JSON。
         with tempfile.NamedTemporaryFile(
             "w",
             encoding="utf-8",

@@ -1,11 +1,10 @@
-"""Checkpoint and resume-state helpers."""
-
 import uuid
 
+from .contracts.runtime import Checkpoint, CheckpointKeyFile, ResumeState, RuntimeIdentity
+from .contracts.versions import CHECKPOINT_SCHEMA_VERSION
 from .features import memory as memorylib
 from .workspace import clip, now
 
-CHECKPOINT_SCHEMA_VERSION = "phase1-v1"
 CHECKPOINT_NONE_STATUS = "no-checkpoint"
 CHECKPOINT_FULL_VALID_STATUS = "full-valid"
 CHECKPOINT_PARTIAL_STALE_STATUS = "partial-stale"
@@ -28,20 +27,20 @@ RUNTIME_IDENTITY_KEYS = (
 
 
 def current_runtime_identity(agent):
-    return {
-        "session_id": agent.session.get("id", ""),
-        "cwd": str(agent.root),
-        "model": str(getattr(agent.model_client, "model", "")),
-        "model_client": agent.model_client.__class__.__name__,
-        "approval_policy": agent.approval_policy,
-        "read_only": bool(agent.read_only),
-        "max_steps": int(agent.max_steps),
-        "max_new_tokens": int(agent.max_new_tokens),
-        "feature_flags": dict(agent.feature_flags),
-        "shell_env_allowlist": list(agent.shell_env_allowlist),
-        "workspace_fingerprint": getattr(getattr(agent, "prefix_state", None), "workspace_fingerprint", agent.workspace.fingerprint()),
-        "tool_signature": agent.tool_signature(),
-    }
+    return RuntimeIdentity(
+        session_id=agent.session.get("id", ""),
+        cwd=str(agent.root),
+        model=str(getattr(agent.model_client, "model", "")),
+        model_client=agent.model_client.__class__.__name__,
+        approval_policy=agent.approval_policy,
+        read_only=bool(agent.read_only),
+        max_steps=int(agent.max_steps),
+        max_new_tokens=int(agent.max_new_tokens),
+        feature_flags=dict(agent.feature_flags),
+        shell_env_allowlist=list(agent.shell_env_allowlist),
+        workspace_fingerprint=getattr(getattr(agent, "prefix_state", None), "workspace_fingerprint", agent.workspace.fingerprint()),
+        tool_signature=agent.tool_signature(),
+    ).model_dump()
 
 
 def checkpoint_state(agent):
@@ -54,7 +53,11 @@ def current_checkpoint(agent):
     checkpoint_id = str(state.get("current_id", "")).strip()
     if not checkpoint_id:
         return None
-    return state.get("items", {}).get(checkpoint_id)
+    item = state.get("items", {}).get(checkpoint_id)
+    if item is None:
+        return None
+    Checkpoint.model_validate(item)
+    return item
 
 
 def evaluate_resume_state(agent):
@@ -91,17 +94,17 @@ def evaluate_resume_state(agent):
             else:
                 status = CHECKPOINT_FULL_VALID_STATUS
 
-    resume_state = {
-        "status": status,
-        "stale_paths": stale_paths,
-        "runtime_identity_mismatch_fields": mismatch_fields,
-        "stale_summary_invalidations": max(
+    resume_state = ResumeState(
+        status=status,
+        stale_paths=stale_paths,
+        runtime_identity_mismatch_fields=mismatch_fields,
+        stale_summary_invalidations=max(
             len(invalidated),
             int(previous_resume_state.get("stale_summary_invalidations", 0))
             if status == CHECKPOINT_PARTIAL_STALE_STATUS
             else 0,
         ),
-    }
+    ).model_dump()
     agent.session["resume_state"] = resume_state
     agent.session["runtime_identity"] = current_runtime_identity(agent)
     return resume_state
@@ -151,25 +154,26 @@ def create_checkpoint(agent, task_state, user_message, trigger):
     for path in agent.memory.to_dict()["working"]["recent_files"]:
         file_freshness = memorylib.file_freshness(path, agent.root)
         freshness[path] = file_freshness
-        key_files.append({"path": path, "freshness": file_freshness})
-    checkpoint = {
-        "checkpoint_id": checkpoint_id,
-        "parent_checkpoint_id": current.get("checkpoint_id", "") if current else "",
-        "schema_version": CHECKPOINT_SCHEMA_VERSION,
-        "created_at": now(),
-        "current_goal": str(user_message),
-        "completed": [task_state.final_answer] if task_state.final_answer else [],
-        "excluded": [],
-        "current_blocker": "" if str(task_state.stop_reason or "") in ("", "final_answer_returned") else str(task_state.stop_reason),
-        "next_step": infer_next_step(task_state),
-        "key_files": key_files,
-        "freshness": freshness,
-        "summary": f"{trigger}: {clip(str(user_message), 120)}",
-        "runtime_identity": current_runtime_identity(agent),
-    }
-    state["items"][checkpoint_id] = checkpoint
+        key_files.append(CheckpointKeyFile(path=path, freshness=file_freshness))
+    checkpoint = Checkpoint(
+        checkpoint_id=checkpoint_id,
+        parent_checkpoint_id=current.get("checkpoint_id", "") if current else "",
+        schema_version=CHECKPOINT_SCHEMA_VERSION,
+        created_at=now(),
+        current_goal=str(user_message),
+        completed=[task_state.final_answer] if task_state.final_answer else [],
+        excluded=[],
+        current_blocker="" if str(task_state.stop_reason or "") in ("", "final_answer_returned") else str(task_state.stop_reason),
+        next_step=infer_next_step(task_state),
+        key_files=key_files,
+        freshness=freshness,
+        summary=f"{trigger}: {clip(str(user_message), 120)}",
+        runtime_identity=current_runtime_identity(agent),
+    )
+    dumped = checkpoint.model_dump()
+    state["items"][checkpoint_id] = dumped
     state["current_id"] = checkpoint_id
     task_state.checkpoint_id = checkpoint_id
-    agent.session["runtime_identity"] = checkpoint["runtime_identity"]
+    agent.session["runtime_identity"] = dumped["runtime_identity"]
     agent.session_path = agent.session_store.save(agent.session)
-    return checkpoint
+    return dumped

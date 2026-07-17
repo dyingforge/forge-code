@@ -45,3 +45,13 @@ def test_packaging_discovers_forge_code_subpackages():
 
     assert "[tool.setuptools.packages.find]" in pyproject_text
     assert 'include = ["forge_code*"]' in pyproject_text
+    assert "pydantic" in pyproject_text
+
+
+def test_contracts_package_is_importable():
+    from forge_code.contracts import SESSION_SCHEMA_VERSION, tool_contracts
+    from forge_code.validation import validate_tool_call
+
+    assert SESSION_SCHEMA_VERSION == "v2"
+    assert "read_file" in tool_contracts()
+    assert callable(validate_tool_call)

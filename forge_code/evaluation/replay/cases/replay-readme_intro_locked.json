@@ -12,10 +12,10 @@
       "current_request": 138,
       "history": 310,
       "memory": 218,
-      "prefix": 3235,
+      "prefix": 3111,
       "relevant_memory": 23
     },
-    "total_prompt_chars": 3932
+    "total_prompt_chars": 3808
   },
   "final_delivery": {
     "final_answer_digest": "sha256:ed251864987c367e9641fbdc89c1d83e9bf0fa2e3eecef8f301c79f619bfac81",
@@ -69,10 +69,10 @@
       "TEMP",
       "USER"
     ],
-    "tool_signature": "2ce2c35819cc1537d4556c1cef854b28598d76fa82e22499fd8c6ec0a037e111",
+    "tool_signature": "997d8715f2915175209eb8e98897ca4db9a9b26f27fc44cd5e910dae71c81755",
     "workspace_fingerprint": ""
   },
-  "schema_version": 1,
+  "schema_version": 2,
   "setup": {},
   "source_run_id": "",
   "step_budget": 4,

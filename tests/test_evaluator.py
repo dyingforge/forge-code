@@ -16,7 +16,7 @@ from forge_code.evaluation.evaluator import (
 def test_load_benchmark_validates_fixed_schema():
     benchmark = load_benchmark(Path("benchmarks/coding_tasks.json"))
 
-    assert benchmark["schema_version"] == 1
+    assert benchmark["schema_version"] == 2
     assert len(benchmark["tasks"]) == 12
     assert Counter(task["category"] for task in benchmark["tasks"]) == {
         "documentation": 2,
@@ -36,7 +36,7 @@ def test_load_benchmark_rejects_missing_required_task_fields(tmp_path):
     benchmark_path.write_text(
         json.dumps(
             {
-                "schema_version": 1,
+                "schema_version": 2,
                 "tasks": [
                     {
                         "id": "broken",
@@ -91,7 +91,7 @@ def test_run_fixed_benchmark_reports_metadata_and_success_definition(tmp_path):
     persisted = json.loads(artifact_path.read_text(encoding="utf-8"))
     assert persisted == artifact
 
-    assert artifact["schema_version"] == 1
+    assert artifact["schema_version"] == 2
     assert artifact["summary"] == {
         "total_tasks": 12,
         "passed": 12,

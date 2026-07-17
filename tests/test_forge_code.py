@@ -249,7 +249,8 @@ def test_invalid_risky_tool_does_not_prompt_for_approval(tmp_path):
     with patch("builtins.input") as mock_input:
         result = agent.run_tool("write_file", {})
 
-    assert result.startswith("error: invalid arguments for write_file: 'path'")
+    assert result.startswith("error: invalid arguments for write_file:")
+    assert "path" in result
     assert 'example: <tool name="write_file"' in result
     mock_input.assert_not_called()
 
@@ -1110,7 +1111,7 @@ def test_agent_creates_checkpoint_when_context_reduction_happens_and_artifacts_o
     checkpoint_state = agent.session["checkpoints"]
     checkpoint = checkpoint_state["items"][checkpoint_state["current_id"]]
     assert checkpoint["checkpoint_id"] == checkpoint_state["current_id"]
-    assert checkpoint["schema_version"] == "phase1-v1"
+    assert checkpoint["schema_version"] == "v2"
     assert checkpoint["current_goal"] == "Resume the long task"
     assert checkpoint["key_files"] == []
     assert checkpoint["current_blocker"] == ""
@@ -1142,7 +1143,7 @@ def test_resume_prompt_uses_checkpoint_state_not_just_history(tmp_path):
             "ckpt_manual": {
                 "checkpoint_id": "ckpt_manual",
                 "parent_checkpoint_id": "",
-                "schema_version": "phase1-v1",
+                "schema_version": "v2",
                 "created_at": "2026-04-14T09:00:00+00:00",
                 "current_goal": "Fix failing resume flow",
                 "completed": ["Read runtime.py"],
@@ -1187,7 +1188,7 @@ def test_resume_invalidates_stale_file_summaries_and_marks_partial_stale(tmp_pat
             "ckpt_stale": {
                 "checkpoint_id": "ckpt_stale",
                 "parent_checkpoint_id": "",
-                "schema_version": "phase1-v1",
+                "schema_version": "v2",
                 "created_at": "2026-04-14T09:00:00+00:00",
                 "current_goal": "Fix stale summary handling",
                 "completed": [],
@@ -1244,7 +1245,7 @@ def test_resume_marks_workspace_mismatch_when_checkpoint_runtime_identity_is_sta
             "ckpt_workspace": {
                 "checkpoint_id": "ckpt_workspace",
                 "parent_checkpoint_id": "",
-                "schema_version": "phase1-v1",
+                "schema_version": "v2",
                 "created_at": "2026-04-14T09:00:00+00:00",
                 "current_goal": "Continue after drift",
                 "completed": [],
@@ -1364,7 +1365,7 @@ def test_freshness_mismatch_creates_checkpoint_before_model_completion(tmp_path)
             "ckpt_freshness": {
                 "checkpoint_id": "ckpt_freshness",
                 "parent_checkpoint_id": "",
-                "schema_version": "phase1-v1",
+                "schema_version": "v2",
                 "created_at": "2026-04-14T09:00:00+00:00",
                 "current_goal": "Handle freshness mismatch",
                 "completed": [],
@@ -1427,7 +1428,7 @@ def test_resume_records_runtime_identity_mismatch_fields_in_metadata_and_trace(t
             "ckpt_identity": {
                 "checkpoint_id": "ckpt_identity",
                 "parent_checkpoint_id": "",
-                "schema_version": "phase1-v1",
+                "schema_version": "v2",
                 "created_at": "2026-04-14T09:00:00+00:00",
                 "current_goal": "Resume with a different runtime identity",
                 "completed": [],

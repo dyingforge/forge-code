@@ -10,8 +10,11 @@ import json
 from pathlib import Path
 
 from .tape import ReplayTape
+from ...contracts.evaluation import ReplayCase
+from ...contracts.versions import REPLAY_CASE_SCHEMA_VERSION
 
-REPLAY_CASE_SCHEMA_VERSION = 1
+__all__ = ["REPLAY_CASE_SCHEMA_VERSION"]
+
 DEFAULT_CASES_DIR = Path(__file__).resolve().parent / "cases"
 RECOVERY_EVENT_TYPES = ("runtime_identity_mismatch", "checkpoint_created")
 VOLATILE_RUNTIME_IDENTITY_FIELDS = ("cwd", "session_id", "workspace_fingerprint", "model")
@@ -164,24 +167,7 @@ def normalize_for_freeze(case):
 
 
 def validate_case(case):
-    if not isinstance(case, dict):
-        raise ValueError("replay case must be a mapping")
-    if int(case.get("schema_version", 0)) != REPLAY_CASE_SCHEMA_VERSION:
-        raise ValueError("unsupported replay case schema_version")
-    for key in ("case_id", "user_input", "turns", "recovery_expectations", "context_baseline", "final_delivery"):
-        if key not in case:
-            raise ValueError(f"replay case missing required key: {key}")
-    turns = case["turns"]
-    if not isinstance(turns, list) or not turns:
-        raise ValueError("replay case turns must be a non-empty list")
-    if not any(turn.get("parsed_kind") == "final" for turn in turns):
-        raise ValueError("replay case must contain a final delivery turn")
-    for turn in turns:
-        if not str(turn.get("model_output", "")):
-            raise ValueError("replay case turn missing model_output")
-        if turn.get("tool") is not None and turn.get("expected_result_digest") is None:
-            raise ValueError("replay case tool turn missing expected_result_digest")
-    return case
+    return ReplayCase.model_validate(case).model_dump()
 
 
 def write_case(case, cases_dir=DEFAULT_CASES_DIR):

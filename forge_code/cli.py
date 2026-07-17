@@ -13,7 +13,7 @@ import textwrap
 
 from .config import load_project_env, provider_env, resolve_state_root
 from .providers.clients import AnthropicCompatibleModelClient, OllamaModelClient, OpenAICompatibleModelClient
-from .runtime import ForgeCode, Pico, SessionStore
+from .runtime import ForgeCode, SessionStore
 from .workspace import WorkspaceContext, middle
 
 DEFAULT_SECRET_ENV_NAMES = (

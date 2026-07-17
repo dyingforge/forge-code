@@ -1380,7 +1380,7 @@ def _apply_recovery_setup(agent, task, workspace_root):
                 "ckpt_resume": {
                     "checkpoint_id": "ckpt_resume",
                     "parent_checkpoint_id": "",
-                    "schema_version": "phase1-v1",
+                    "schema_version": "v2",
                     "created_at": "2026-04-15T08:00:00+00:00",
                     "current_goal": "Resume the benchmark task" if task["id"] == "checkpoint_resume_goal" else "Continue from the latest benchmark checkpoint",
                     "completed": ["Read sample.txt"],
@@ -1418,7 +1418,7 @@ def _apply_recovery_setup(agent, task, workspace_root):
                 "ckpt_stale": {
                     "checkpoint_id": "ckpt_stale",
                     "parent_checkpoint_id": "",
-                    "schema_version": "phase1-v1",
+                    "schema_version": "v2",
                     "created_at": "2026-04-15T08:00:00+00:00",
                     "current_goal": "Recover from stale benchmark summaries",
                     "completed": [],
@@ -1445,7 +1445,7 @@ def _apply_recovery_setup(agent, task, workspace_root):
                 "ckpt_workspace": {
                     "checkpoint_id": "ckpt_workspace",
                     "parent_checkpoint_id": "",
-                    "schema_version": "phase1-v1",
+                    "schema_version": "v2",
                     "created_at": "2026-04-15T08:00:00+00:00",
                     "current_goal": "Recover after workspace drift",
                     "completed": [],
@@ -1500,7 +1500,7 @@ def _apply_recovery_setup(agent, task, workspace_root):
                 "ckpt_partial": {
                     "checkpoint_id": "ckpt_partial",
                     "parent_checkpoint_id": "",
-                    "schema_version": "phase1-v1",
+                    "schema_version": "v2",
                     "created_at": "2026-04-15T08:00:00+00:00",
                     "current_goal": "Recover after partial tool success",
                     "completed": [],
