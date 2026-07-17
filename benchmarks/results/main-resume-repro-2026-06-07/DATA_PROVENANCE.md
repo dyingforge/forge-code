@@ -199,6 +199,41 @@ PY
 
 这层的重点不是一个总分，而是把不同问题分开测：runtime 合同稳定性、上下文模块收益、记忆模块收益、恢复边界正确性分别有独立证据。
 
+### 7. Replay 回归（trace 证据长期回归）
+
+在前四层「合成回归」之上，新增一条基于真实 trace 证据的长期回归闭环：从历史 run 的 replay tape 抽取冻结 case（`pico/evaluation/replay/cases/*.json`），用 case 里录制的模型原始输出重驱动当前 runtime，产出全新 trace，再由 verifier 做四层对齐。
+
+产物：`replay-regression-v1.json`（`artifact_type=replay-regression-v1`）。
+
+复现命令（在仓库根目录执行）：
+
+```bash
+uv run python - <<'PY'
+from pathlib import Path
+from pico.evaluation.replay import run_replay_regression
+
+out = Path("benchmarks/results/main-resume-repro-2026-06-07")
+run_replay_regression(artifact_path=out / "replay-regression-v1.json")
+PY
+```
+
+指标口径：
+
+| 指标 | 来源字段 | 含义 |
+| --- | --- | --- |
+| pass_rate | `summary.pass_rate` | 四层全过的 case 比例 |
+| structure_match_rate | `summary.structure_match_rate` | 工具调用序列与录制一致的比例 |
+| context_regression_rate | `summary.context_regression_rate` | prompt 相对冻结基线劣化（>10% 或裁剪次数增加）的 case 比例 |
+| memory_benefit_rate | `summary.memory_benefit_rate` | memory on 相比 off 观察到召回贡献（relevant_memory / 复用文件摘要）的比例 |
+| recovery_false_accept_rate | `summary.recovery_false_accept_rate` | 误信过期状态继续执行的 case 比例 |
+
+口径边界：
+
+- 驱动源是 case 录制的模型原始输出，因此本层只回归 **runtime 行为**，不引入模型不确定性，也不证明模型上限。
+- `memory_benefit_rate` 是「上下文召回贡献」口径，不是工具步数节省——重放时模型输出固定，步数不会随 memory 变化，所以记忆收益只能体现在 prompt 召回层面（这与第 3 节的 memory ablation 口径不同，后者用会对 memory 作出反应的脚本模型）。
+- `context_baseline` 是冻结那一刻的快照；同一 commit 上重放应精确对齐，跨 commit 才会出现 delta。
+- CI 门禁（`evaluate_gate`）：`recovery_false_accept_rate>0`、`context_regression_rate` 超阈值、或 `pass_rate` 低于基线，任一即失败。
+
 ## 面试口径建议
 
 如果被问“这些数据怎么来的”，可以这样答：

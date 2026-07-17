@@ -1,0 +1,126 @@
+{
+  "allowed_tools": [
+    "patch_file",
+    "read_file"
+  ],
+  "captured_at": "",
+  "case_id": "replay-invalid_patch_recovery",
+  "context_baseline": {
+    "budget_reductions": [],
+    "prompt_count": 3,
+    "sections": {
+      "current_request": 88,
+      "history": 543,
+      "memory": 168,
+      "prefix": 3144,
+      "relevant_memory": 23
+    },
+    "total_prompt_chars": 3974
+  },
+  "final_delivery": {
+    "final_answer_digest": "sha256:ed251864987c367e9641fbdc89c1d83e9bf0fa2e3eecef8f301c79f619bfac81",
+    "stop_reason": "final_answer_returned"
+  },
+  "fixture": {
+    "fixture_repo": "tests/fixtures/bench_repo_readme",
+    "snapshot_id": "sha256:87c5d2dcd57abbf095611c9f7a53fde6ded8fcaf560706892360d83a47f8c8aa"
+  },
+  "recovery_expectations": {
+    "checkpoint_triggers": [
+      "tool_executed",
+      "tool_executed",
+      "workspace_mismatch",
+      "run_finished"
+    ],
+    "expected_events": [
+      "checkpoint_created",
+      "runtime_identity_mismatch"
+    ],
+    "false_accept_forbidden": true,
+    "resume_status": "no-checkpoint"
+  },
+  "runtime_identity": {
+    "approval_policy": "auto",
+    "cwd": "",
+    "feature_flags": {
+      "context_reduction": true,
+      "memory": true,
+      "prompt_cache": true,
+      "relevant_memory": true,
+      "replay_tape": true
+    },
+    "max_new_tokens": 512,
+    "max_steps": 5,
+    "model": "",
+    "model_client": "FakeModelClient",
+    "read_only": false,
+    "session_id": "",
+    "shell_env_allowlist": [
+      "HOME",
+      "LANG",
+      "LC_ALL",
+      "LC_CTYPE",
+      "LOGNAME",
+      "PATH",
+      "PWD",
+      "SHELL",
+      "TERM",
+      "TMPDIR",
+      "TMP",
+      "TEMP",
+      "USER"
+    ],
+    "tool_signature": "2ce2c35819cc1537d4556c1cef854b28598d76fa82e22499fd8c6ec0a037e111",
+    "workspace_fingerprint": ""
+  },
+  "schema_version": 1,
+  "setup": {},
+  "source_run_id": "",
+  "step_budget": 5,
+  "turns": [
+    {
+      "attempt": 1,
+      "expected_result_digest": "sha256:27b29cb09701569024215deaa23a9180342d98db6f07aff4c081793353301060",
+      "expected_tool_status": "rejected",
+      "model_output": "<tool>{\"name\":\"patch_file\",\"args\":{\"path\":\"README.md\",\"old_text\":\"This is a placeholder benchmark fixture.\"}}</tool>",
+      "parsed_kind": "tool",
+      "security_event_type": "",
+      "step": 1,
+      "tool": {
+        "args": {
+          "old_text": "This is a placeholder benchmark fixture.",
+          "path": "README.md"
+        },
+        "name": "patch_file"
+      }
+    },
+    {
+      "attempt": 2,
+      "expected_result_digest": "sha256:9e0df8787409bc405a8ade0ca6d2d64a216e4a19d91dde872a1c16f7be2da22d",
+      "expected_tool_status": "ok",
+      "model_output": "<tool name=\"patch_file\" path=\"README.md\"><old_text>This is a placeholder benchmark fixture.</old_text><new_text>This fixture recovered after invalid patch args.</new_text></tool>",
+      "parsed_kind": "tool",
+      "security_event_type": "",
+      "step": 2,
+      "tool": {
+        "args": {
+          "new_text": "This fixture recovered after invalid patch args.",
+          "old_text": "This is a placeholder benchmark fixture.",
+          "path": "README.md"
+        },
+        "name": "patch_file"
+      }
+    },
+    {
+      "attempt": 3,
+      "expected_result_digest": null,
+      "expected_tool_status": null,
+      "model_output": "<final>Done.</final>",
+      "parsed_kind": "final",
+      "security_event_type": null,
+      "step": 3,
+      "tool": null
+    }
+  ],
+  "user_input": "Recover after invalid patch arguments and finish the README patch."
+}

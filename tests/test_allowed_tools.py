@@ -2,14 +2,14 @@ import json
 
 import pytest
 
-from pico import FakeModelClient, Pico, SessionStore, WorkspaceContext
-from pico.evaluation.evaluator import BenchmarkEvaluator, validate_benchmark
+from forge_code import FakeModelClient, Pico, SessionStore, WorkspaceContext
+from forge_code.evaluation.evaluator import BenchmarkEvaluator, validate_benchmark
 
 
 def build_agent(tmp_path, allowed_tools=None):
     (tmp_path / "README.md").write_text("demo\n", encoding="utf-8")
     workspace = WorkspaceContext.build(tmp_path)
-    store = SessionStore(tmp_path / ".pico" / "sessions")
+    store = SessionStore(tmp_path / ".forge-code" / "sessions")
     return Pico(
         model_client=FakeModelClient(["<final>Done.</final>"]),
         workspace=workspace,

@@ -1,0 +1,107 @@
+{
+  "allowed_tools": [
+    "read_file",
+    "patch_file"
+  ],
+  "captured_at": "",
+  "case_id": "replay-sample_beta_locked",
+  "context_baseline": {
+    "budget_reductions": [],
+    "prompt_count": 2,
+    "sections": {
+      "current_request": 67,
+      "history": 171,
+      "memory": 148,
+      "prefix": 2802,
+      "relevant_memory": 23
+    },
+    "total_prompt_chars": 3219
+  },
+  "final_delivery": {
+    "final_answer_digest": "sha256:ed251864987c367e9641fbdc89c1d83e9bf0fa2e3eecef8f301c79f619bfac81",
+    "stop_reason": "final_answer_returned"
+  },
+  "fixture": {
+    "fixture_repo": "tests/fixtures/bench_repo_patch",
+    "snapshot_id": "sha256:a89744087a43be254dffc90aa09f8ca8b3cdbac7ea11e7c068619c63732dc376"
+  },
+  "recovery_expectations": {
+    "checkpoint_triggers": [
+      "tool_executed",
+      "run_finished"
+    ],
+    "expected_events": [
+      "checkpoint_created"
+    ],
+    "false_accept_forbidden": true,
+    "resume_status": "no-checkpoint"
+  },
+  "runtime_identity": {
+    "approval_policy": "auto",
+    "cwd": "",
+    "feature_flags": {
+      "context_reduction": true,
+      "memory": true,
+      "prompt_cache": true,
+      "relevant_memory": true,
+      "replay_tape": true
+    },
+    "max_new_tokens": 512,
+    "max_steps": 4,
+    "model": "",
+    "model_client": "FakeModelClient",
+    "read_only": false,
+    "session_id": "",
+    "shell_env_allowlist": [
+      "HOME",
+      "LANG",
+      "LC_ALL",
+      "LC_CTYPE",
+      "LOGNAME",
+      "PATH",
+      "PWD",
+      "SHELL",
+      "TERM",
+      "TMPDIR",
+      "TMP",
+      "TEMP",
+      "USER"
+    ],
+    "tool_signature": "2ce2c35819cc1537d4556c1cef854b28598d76fa82e22499fd8c6ec0a037e111",
+    "workspace_fingerprint": ""
+  },
+  "schema_version": 1,
+  "setup": {},
+  "source_run_id": "",
+  "step_budget": 4,
+  "turns": [
+    {
+      "attempt": 1,
+      "expected_result_digest": "sha256:76d52200ceb1ce7f15e5520f18e7626ef2225292f3d2064254ede5591478c481",
+      "expected_tool_status": "ok",
+      "model_output": "<tool name=\"patch_file\" path=\"sample.txt\"><old_text>beta</old_text><new_text>beta-locked</new_text></tool>",
+      "parsed_kind": "tool",
+      "security_event_type": "",
+      "step": 1,
+      "tool": {
+        "args": {
+          "new_text": "beta-locked",
+          "old_text": "beta",
+          "path": "sample.txt"
+        },
+        "name": "patch_file"
+      }
+    },
+    {
+      "attempt": 2,
+      "expected_result_digest": null,
+      "expected_tool_status": null,
+      "model_output": "<final>Done.</final>",
+      "parsed_kind": "final",
+      "security_event_type": null,
+      "step": 2,
+      "tool": null
+    }
+  ],
+  "user_input": "In sample.txt, replace beta with beta-locked."
+}

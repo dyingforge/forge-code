@@ -1,0 +1,109 @@
+{
+  "allowed_tools": [
+    "read_file",
+    "patch_file"
+  ],
+  "captured_at": "",
+  "case_id": "replay-readme_intro_locked",
+  "context_baseline": {
+    "budget_reductions": [],
+    "prompt_count": 2,
+    "sections": {
+      "current_request": 138,
+      "history": 310,
+      "memory": 218,
+      "prefix": 3235,
+      "relevant_memory": 23
+    },
+    "total_prompt_chars": 3932
+  },
+  "final_delivery": {
+    "final_answer_digest": "sha256:ed251864987c367e9641fbdc89c1d83e9bf0fa2e3eecef8f301c79f619bfac81",
+    "stop_reason": "final_answer_returned"
+  },
+  "fixture": {
+    "fixture_repo": "tests/fixtures/bench_repo_readme",
+    "snapshot_id": "sha256:87c5d2dcd57abbf095611c9f7a53fde6ded8fcaf560706892360d83a47f8c8aa"
+  },
+  "recovery_expectations": {
+    "checkpoint_triggers": [
+      "tool_executed",
+      "workspace_mismatch",
+      "run_finished"
+    ],
+    "expected_events": [
+      "checkpoint_created",
+      "runtime_identity_mismatch"
+    ],
+    "false_accept_forbidden": true,
+    "resume_status": "no-checkpoint"
+  },
+  "runtime_identity": {
+    "approval_policy": "auto",
+    "cwd": "",
+    "feature_flags": {
+      "context_reduction": true,
+      "memory": true,
+      "prompt_cache": true,
+      "relevant_memory": true,
+      "replay_tape": true
+    },
+    "max_new_tokens": 512,
+    "max_steps": 4,
+    "model": "",
+    "model_client": "FakeModelClient",
+    "read_only": false,
+    "session_id": "",
+    "shell_env_allowlist": [
+      "HOME",
+      "LANG",
+      "LC_ALL",
+      "LC_CTYPE",
+      "LOGNAME",
+      "PATH",
+      "PWD",
+      "SHELL",
+      "TERM",
+      "TMPDIR",
+      "TMP",
+      "TEMP",
+      "USER"
+    ],
+    "tool_signature": "2ce2c35819cc1537d4556c1cef854b28598d76fa82e22499fd8c6ec0a037e111",
+    "workspace_fingerprint": ""
+  },
+  "schema_version": 1,
+  "setup": {},
+  "source_run_id": "",
+  "step_budget": 4,
+  "turns": [
+    {
+      "attempt": 1,
+      "expected_result_digest": "sha256:9e0df8787409bc405a8ade0ca6d2d64a216e4a19d91dde872a1c16f7be2da22d",
+      "expected_tool_status": "ok",
+      "model_output": "<tool name=\"patch_file\" path=\"README.md\"><old_text>This is a placeholder benchmark fixture.</old_text><new_text>This fixture is a locked benchmark workspace.</new_text></tool>",
+      "parsed_kind": "tool",
+      "security_event_type": "",
+      "step": 1,
+      "tool": {
+        "args": {
+          "new_text": "This fixture is a locked benchmark workspace.",
+          "old_text": "This is a placeholder benchmark fixture.",
+          "path": "README.md"
+        },
+        "name": "patch_file"
+      }
+    },
+    {
+      "attempt": 2,
+      "expected_result_digest": null,
+      "expected_tool_status": null,
+      "model_output": "<final>Done.</final>",
+      "parsed_kind": "final",
+      "security_event_type": null,
+      "step": 2,
+      "tool": null
+    }
+  ],
+  "user_input": "In the README fixture, replace the placeholder opening sentence with 'This fixture is a locked benchmark workspace.'"
+}

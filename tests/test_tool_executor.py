@@ -1,11 +1,11 @@
-from pico import FakeModelClient, Pico, SessionStore, WorkspaceContext
-from pico.tool_executor import ToolExecutor, ToolExecutionResult
+from forge_code import FakeModelClient, Pico, SessionStore, WorkspaceContext
+from forge_code.tool_executor import ToolExecutor, ToolExecutionResult
 
 
 def build_agent(tmp_path):
     (tmp_path / "README.md").write_text("demo\n", encoding="utf-8")
     workspace = WorkspaceContext.build(tmp_path)
-    store = SessionStore(tmp_path / ".pico" / "sessions")
+    store = SessionStore(tmp_path / ".forge-code" / "sessions")
     return Pico(
         model_client=FakeModelClient([]),
         workspace=workspace,

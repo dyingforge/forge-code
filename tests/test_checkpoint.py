@@ -1,5 +1,5 @@
-from pico import FakeModelClient, Pico, SessionStore, WorkspaceContext
-from pico.checkpoint import (
+from forge_code import FakeModelClient, Pico, SessionStore, WorkspaceContext
+from forge_code.checkpoint import (
     CHECKPOINT_FULL_VALID_STATUS,
     CHECKPOINT_NONE_STATUS,
     CHECKPOINT_SCHEMA_MISMATCH_STATUS,
@@ -12,7 +12,7 @@ from pico.checkpoint import (
 def build_agent(tmp_path, outputs=None, **kwargs):
     (tmp_path / "README.md").write_text("demo\n", encoding="utf-8")
     workspace = WorkspaceContext.build(tmp_path)
-    store = SessionStore(tmp_path / ".pico" / "sessions")
+    store = SessionStore(tmp_path / ".forge-code" / "sessions")
     return Pico(
         model_client=FakeModelClient(outputs or []),
         workspace=workspace,

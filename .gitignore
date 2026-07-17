@@ -30,7 +30,9 @@ htmlcov/
 # Local scratch space
 tmp/
 .worktrees/
+.forge-code/
 .pico/
+.mini-forge-code/
 .mini-pico/
 artifacts/
 release/
@@ -52,4 +54,4 @@ docs/*
 .DS_Store
 
 # Packaging metadata
-pico.egg-info/
+forge_code.egg-info/

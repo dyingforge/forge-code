@@ -1,0 +1,202 @@
+{
+  "artifact_type": "replay-regression-v1",
+  "captured_at": "2026-07-15T14:05:44+0800",
+  "reproducibility": {
+    "case_count": 3,
+    "driver": "recorded",
+    "measure_memory": true,
+    "timezone": "Asia/Shanghai"
+  },
+  "rows": [
+    {
+      "case_id": "replay-invalid_patch_recovery",
+      "context": {
+        "baseline_prompt_chars": 3956,
+        "baseline_reductions": 0,
+        "delta_ratio": 0.0,
+        "fresh_prompt_chars": 3956,
+        "fresh_reductions": 0,
+        "regressed": false
+      },
+      "exhausted": false,
+      "failure_category": null,
+      "fixture_drift": false,
+      "harness": {
+        "delivery_match": true,
+        "expected_tool_calls": [
+          "patch_file",
+          "patch_file"
+        ],
+        "fresh_tool_calls": [
+          "patch_file",
+          "patch_file"
+        ],
+        "result_consistent": true,
+        "stop_reason_match": true,
+        "structure_match": true,
+        "tool_steps": 2,
+        "within_budget": true
+      },
+      "layers": {
+        "context": true,
+        "harness": true,
+        "memory": true,
+        "recovery": true
+      },
+      "memory": {
+        "benefit_observed": false,
+        "measured": true,
+        "off_relevant_memory_chars": 23,
+        "off_reused_file_summaries": 0,
+        "on_relevant_memory_chars": 23,
+        "on_reused_file_summaries": 0
+      },
+      "passed": true,
+      "recovery": {
+        "actual_resume_status": "no-checkpoint",
+        "events_covered": true,
+        "expected_events": [
+          "checkpoint_created",
+          "runtime_identity_mismatch"
+        ],
+        "expected_resume_status": "no-checkpoint",
+        "false_accept": false,
+        "observed_events": [
+          "checkpoint_created",
+          "runtime_identity_mismatch"
+        ],
+        "resume_match": true
+      }
+    },
+    {
+      "case_id": "replay-readme_intro_locked",
+      "context": {
+        "baseline_prompt_chars": 3914,
+        "baseline_reductions": 0,
+        "delta_ratio": 0.0,
+        "fresh_prompt_chars": 3914,
+        "fresh_reductions": 0,
+        "regressed": false
+      },
+      "exhausted": false,
+      "failure_category": null,
+      "fixture_drift": false,
+      "harness": {
+        "delivery_match": true,
+        "expected_tool_calls": [
+          "patch_file"
+        ],
+        "fresh_tool_calls": [
+          "patch_file"
+        ],
+        "result_consistent": true,
+        "stop_reason_match": true,
+        "structure_match": true,
+        "tool_steps": 1,
+        "within_budget": true
+      },
+      "layers": {
+        "context": true,
+        "harness": true,
+        "memory": true,
+        "recovery": true
+      },
+      "memory": {
+        "benefit_observed": false,
+        "measured": true,
+        "off_relevant_memory_chars": 23,
+        "off_reused_file_summaries": 0,
+        "on_relevant_memory_chars": 23,
+        "on_reused_file_summaries": 0
+      },
+      "passed": true,
+      "recovery": {
+        "actual_resume_status": "no-checkpoint",
+        "events_covered": true,
+        "expected_events": [
+          "checkpoint_created",
+          "runtime_identity_mismatch"
+        ],
+        "expected_resume_status": "no-checkpoint",
+        "false_accept": false,
+        "observed_events": [
+          "checkpoint_created",
+          "runtime_identity_mismatch"
+        ],
+        "resume_match": true
+      }
+    },
+    {
+      "case_id": "replay-sample_beta_locked",
+      "context": {
+        "baseline_prompt_chars": 3201,
+        "baseline_reductions": 0,
+        "delta_ratio": 0.0,
+        "fresh_prompt_chars": 3201,
+        "fresh_reductions": 0,
+        "regressed": false
+      },
+      "exhausted": false,
+      "failure_category": null,
+      "fixture_drift": false,
+      "harness": {
+        "delivery_match": true,
+        "expected_tool_calls": [
+          "patch_file"
+        ],
+        "fresh_tool_calls": [
+          "patch_file"
+        ],
+        "result_consistent": true,
+        "stop_reason_match": true,
+        "structure_match": true,
+        "tool_steps": 1,
+        "within_budget": true
+      },
+      "layers": {
+        "context": true,
+        "harness": true,
+        "memory": true,
+        "recovery": true
+      },
+      "memory": {
+        "benefit_observed": false,
+        "measured": true,
+        "off_relevant_memory_chars": 23,
+        "off_reused_file_summaries": 0,
+        "on_relevant_memory_chars": 23,
+        "on_reused_file_summaries": 0
+      },
+      "passed": true,
+      "recovery": {
+        "actual_resume_status": "no-checkpoint",
+        "events_covered": true,
+        "expected_events": [
+          "checkpoint_created"
+        ],
+        "expected_resume_status": "no-checkpoint",
+        "false_accept": false,
+        "observed_events": [
+          "checkpoint_created"
+        ],
+        "resume_match": true
+      }
+    }
+  ],
+  "runtime": {
+    "branch": "main",
+    "commit_sha": "9741eec8e4fa35e1b912db2e474f7b06ace33408"
+  },
+  "schema_version": 1,
+  "summary": {
+    "context_regression_rate": 0.0,
+    "failure_category_counts": {},
+    "memory_benefit_rate": 0.0,
+    "memory_measured_cases": 3,
+    "pass_rate": 1.0,
+    "passed": 3,
+    "recovery_false_accept_rate": 0.0,
+    "structure_match_rate": 1.0,
+    "total_cases": 3
+  }
+}
