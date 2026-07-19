@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import checkpoint as checkpointlib
 from .features import memory as memorylib
+from .features.repo_index import RepositoryIndex
 from . import security as securitylib
 from .config import resolve_state_root
 from .context_manager import ContextManager
@@ -38,6 +39,7 @@ DEFAULT_FEATURE_FLAGS = {
     "context_reduction": True,
     "prompt_cache": True,
     "replay_tape": False,
+    "repo_index": True,
 }
 DURABLE_MEMORY_INTENT_PATTERN = re.compile(r"(?i)\b(capture|remember|save|store|persist|note)\b")
 DURABLE_MEMORY_INTENT_ZH_PATTERN = re.compile(r"(记住|保存|记录|沉淀|长期记忆|持久记忆)")
@@ -106,6 +108,11 @@ class ForgeCode:
             workspace_root=self.root,
         )
         self.session["memory"] = self.memory.to_dict()
+        self.repo_index = None
+        self._index_reconciled_for_run = False
+        self.last_index_diff = None
+        if self.feature_enabled("repo_index"):
+            self.repo_index = RepositoryIndex.load_or_build(self.root)
         self.tools = self._apply_tool_allowlist(self.build_tools())
         self.tool_executor = ToolExecutor(self)
         self.prefix_state = self.build_prefix()
@@ -215,7 +222,66 @@ class ForgeCode:
 
     def build_prefix(self):
         native_tools = bool(getattr(self.model_client, "supports_native_tools", False))
-        return build_prompt_prefix(workspace=self.workspace, tools=self.tools, native_tools=native_tools)
+        overview = ""
+        if self.repo_index is not None:
+            overview = self.repo_index.overview_text()
+        return build_prompt_prefix(
+            workspace=self.workspace,
+            tools=self.tools,
+            native_tools=native_tools,
+            index_overview=overview,
+        )
+
+    def ensure_repo_index(self, force=False):
+        if not self.feature_enabled("repo_index"):
+            self.repo_index = None
+            return None
+        if self.repo_index is None:
+            self.repo_index = RepositoryIndex.load_or_build(self.root)
+            self.tools = self._apply_tool_allowlist(self.build_tools())
+            self._apply_prefix_state(self.build_prefix())
+            return self.repo_index
+        if force or not self._index_reconciled_for_run:
+            before_overview = self.repo_index.overview_text()
+            self.last_index_diff = self.repo_index.reconcile(level="fast")
+            self._index_reconciled_for_run = True
+            self.sync_session_summaries_with_index(self.last_index_diff)
+            after_overview = self.repo_index.overview_text()
+            if (
+                (self.last_index_diff is not None and not self.last_index_diff.is_empty())
+                or before_overview != after_overview
+            ):
+                self._apply_prefix_state(self.build_prefix())
+        return self.repo_index
+
+    def sync_session_summaries_with_index(self, diff=None):
+        if not self.feature_enabled("memory"):
+            return []
+        invalidated = []
+        if diff is not None:
+            for path in [*diff.modified, *diff.deleted]:
+                self.memory.invalidate_file_summary(path)
+                invalidated.append(path)
+        hydrated = self.hydrate_session_summaries_from_index()
+        self.session["memory"] = self.memory.to_dict()
+        return invalidated + hydrated
+
+    def hydrate_session_summaries_from_index(self):
+        if self.repo_index is None or not self.feature_enabled("memory"):
+            return []
+        hydrated = []
+        state = self.memory.to_dict()
+        for path in state["working"]["recent_files"]:
+            existing = state["file_summaries"].get(path)
+            current_freshness = memorylib.file_freshness(path, self.root)
+            if existing and existing.get("freshness") == current_freshness:
+                continue
+            payload = self.repo_index.get_file_summary(path)
+            if payload is None:
+                continue
+            self.memory.set_file_summary(path, payload["summary"])
+            hydrated.append(path)
+        return hydrated
 
     def _apply_prefix_state(self, prefix_state):
         self.prefix_state = prefix_state
@@ -317,11 +383,13 @@ class ForgeCode:
         return metadata
 
     def _build_prompt_and_metadata(self, user_message):
+        self.ensure_repo_index()
         refresh = self.refresh_prefix()
         self.resume_state = self.evaluate_resume_state()
         prompt, metadata = self.context_manager.build(user_message)
         # 这里把“这轮 prompt 是怎么拼出来的”连同缓存相关状态一起记下来，
         # 后面 trace/report 才能解释清楚：为什么这一轮 prefix 变了、缓存有没有命中。
+        index_diff = self.last_index_diff
         metadata.update(
             {
                 "prefix_chars": len(self.prefix),
@@ -343,6 +411,9 @@ class ForgeCode:
                 "stale_summary_invalidations": int(self.resume_state.get("stale_summary_invalidations", 0)),
                 "stale_paths": list(self.resume_state.get("stale_paths", [])),
                 "runtime_identity_mismatch_fields": list(self.resume_state.get("runtime_identity_mismatch_fields", [])),
+                "repo_index_enabled": self.repo_index is not None,
+                "repo_index_files": int(self.repo_index.manifest.file_count) if self.repo_index is not None else 0,
+                "repo_index_diff": index_diff.model_dump() if index_diff is not None else None,
             }
         )
         metadata.update(self.detected_secret_env_summary())
@@ -425,23 +496,65 @@ class ForgeCode:
         它发生在 `run_tool()` 真正执行完工具之后、下一轮 prompt 组装之前。
         也就是说：工具结果先进入完整历史，再由这个函数择优沉淀成轻量记忆。
         """
-        if not self.feature_enabled("memory"):
-            return
         path = args.get("path")
         if not path:
             return
 
         canonical_path = self.memory.canonical_path(path)
-        # 不是所有工具结果都进入工作记忆。
-        # 读文件会生成摘要；写文件/patch 会让旧摘要失效，因为它们可能过期了。
+        summary = ""
+        if name == "read_file":
+            summary = memorylib.summarize_read_result(result)
+            if self.repo_index is not None and self.feature_enabled("repo_index"):
+                if canonical_path not in self.repo_index.entries:
+                    self.repo_index.apply_changes(created=[canonical_path])
+                self.repo_index.set_file_summary(canonical_path, summary)
+        if not self.feature_enabled("memory"):
+            return
         if name in {"read_file", "write_file", "patch_file"}:
             self.memory.remember_file(canonical_path)
         if name == "read_file":
-            summary = memorylib.summarize_read_result(result)
             self.memory.set_file_summary(canonical_path, summary)
             self.memory.append_note(summary, tags=(canonical_path,), source=canonical_path)
         elif name in {"write_file", "patch_file"}:
             self.memory.invalidate_file_summary(canonical_path)
+
+    def update_repo_index_after_tool(self, name, args, metadata=None):
+        if self.repo_index is None or not self.feature_enabled("repo_index"):
+            return None
+        metadata = metadata or {}
+        if name in {"write_file", "patch_file"}:
+            path = str(args.get("path", "")).strip()
+            if not path:
+                return None
+            self.last_index_diff = self.repo_index.apply_changes(created=[path], modified=[path])
+            self.sync_session_summaries_with_index(self.last_index_diff)
+            if self.last_index_diff is not None and not self.last_index_diff.is_empty():
+                self._apply_prefix_state(self.build_prefix())
+            return self.last_index_diff
+        if name == "run_shell":
+            created = []
+            modified = []
+            deleted = []
+            for summary in metadata.get("diff_summary", []):
+                text = str(summary)
+                if text.startswith("created:"):
+                    created.append(text.split(":", 1)[1])
+                elif text.startswith("deleted:"):
+                    deleted.append(text.split(":", 1)[1])
+                elif text.startswith("modified:"):
+                    modified.append(text.split(":", 1)[1])
+            if not (created or modified or deleted):
+                return None
+            self.last_index_diff = self.repo_index.apply_changes(
+                created=created,
+                modified=modified,
+                deleted=deleted,
+            )
+            self.sync_session_summaries_with_index(self.last_index_diff)
+            if self.last_index_diff is not None and not self.last_index_diff.is_empty():
+                self._apply_prefix_state(self.build_prefix())
+            return self.last_index_diff
+        return None
 
     def note_tool(self, name, args, result):
         self.update_memory_after_tool(name, args, result)
@@ -526,6 +639,8 @@ class ForgeCode:
     def ask(self, user_message):
         from .agent_loop import AgentLoop
 
+        self._index_reconciled_for_run = False
+        self.last_index_diff = None
         return AgentLoop(self).run(user_message)
 
     def execute_tool(self, name, args):
@@ -617,6 +732,7 @@ class ForgeCode:
             depth=self.depth,
             max_depth=self.max_depth,
             spawn_delegate=self.spawn_delegate,
+            repo_index=self.repo_index,
         )
 
     def spawn_delegate(self, args):

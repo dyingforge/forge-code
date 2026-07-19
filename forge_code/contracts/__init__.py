@@ -1,10 +1,15 @@
 from .artifacts import Report, TraceEvent, TapeEntry
 from .evaluation import Benchmark, BenchmarkTask, ReplayCase
+from .index import FileRecord, IndexDiff, IndexManifest, SymbolRecord
 from .model import FinalAction, ModelRequest, ModelResponse, RetryAction, ToolCallAction
 from .runtime import Checkpoint, CheckpointStore, ResumeState, RuntimeIdentity, SessionDocument
 from .tools import (
     TOOL_ARG_MODELS,
     DelegateArgs,
+    FileSummaryArgs,
+    IndexDepsArgs,
+    IndexSymbolArgs,
+    IndexTreeArgs,
     ListFilesArgs,
     PatchFileArgs,
     ReadFileArgs,
@@ -19,6 +24,7 @@ from .tools import (
 from .versions import (
     BENCHMARK_SCHEMA_VERSION,
     CHECKPOINT_SCHEMA_VERSION,
+    INDEX_SCHEMA_VERSION,
     REPLAY_CASE_SCHEMA_VERSION,
     SESSION_SCHEMA_VERSION,
 )
@@ -26,6 +32,7 @@ from .versions import (
 __all__ = [
     "BENCHMARK_SCHEMA_VERSION",
     "CHECKPOINT_SCHEMA_VERSION",
+    "INDEX_SCHEMA_VERSION",
     "REPLAY_CASE_SCHEMA_VERSION",
     "SESSION_SCHEMA_VERSION",
     "TOOL_ARG_MODELS",
@@ -34,7 +41,14 @@ __all__ = [
     "Checkpoint",
     "CheckpointStore",
     "DelegateArgs",
+    "FileRecord",
+    "FileSummaryArgs",
     "FinalAction",
+    "IndexDepsArgs",
+    "IndexDiff",
+    "IndexManifest",
+    "IndexSymbolArgs",
+    "IndexTreeArgs",
     "ListFilesArgs",
     "ModelRequest",
     "ModelResponse",
@@ -48,6 +62,7 @@ __all__ = [
     "RuntimeIdentity",
     "SearchArgs",
     "SessionDocument",
+    "SymbolRecord",
     "TapeEntry",
     "ToolCallAction",
     "ToolContract",

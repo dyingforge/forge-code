@@ -185,6 +185,8 @@ class ToolExecutor:
                 diff_summary=diff_summary,
                 corrections=corrections,
             )
+            if hasattr(agent, "update_repo_index_after_tool"):
+                agent.update_repo_index_after_tool(name, typed_args, metadata.to_dict())
             agent.record_process_note_for_tool(name, metadata.to_dict())
             return ToolExecutionResult(content=content, metadata=metadata, arguments=typed_args)
         except Exception as exc:
@@ -204,6 +206,8 @@ class ToolExecutor:
                 diff_summary=diff_summary,
                 corrections=corrections,
             )
+            if workspace_changed and hasattr(agent, "update_repo_index_after_tool"):
+                agent.update_repo_index_after_tool(name, typed_args, metadata.to_dict())
             agent.record_process_note_for_tool(name, metadata.to_dict())
             return ToolExecutionResult(
                 content=f"error: tool {name} failed: {exc}",

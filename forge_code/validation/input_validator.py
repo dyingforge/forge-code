@@ -111,3 +111,20 @@ def _validate_domain(context, name: str, typed: StrictModel) -> None:
     if name == "delegate":
         if context.depth >= context.max_depth:
             raise ValueError("delegate depth exceeded")
+        return
+    if name == "index_tree":
+        if getattr(context, "repo_index", None) is None:
+            raise ValueError("repository index is unavailable")
+        path = data.get("path", ".")
+        if str(path).strip() not in {".", ""}:
+            context.path(path)
+        return
+    if name == "index_symbol":
+        if getattr(context, "repo_index", None) is None:
+            raise ValueError("repository index is unavailable")
+        return
+    if name in {"index_deps", "file_summary"}:
+        if getattr(context, "repo_index", None) is None:
+            raise ValueError("repository index is unavailable")
+        context.path(data["path"])
+        return

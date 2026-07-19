@@ -15,7 +15,13 @@ TOOL_EXAMPLES = {
     "write_file": '<tool name="write_file" path="binary_search.py"><content>def binary_search(nums, target):\n    return -1\n</content></tool>',
     "patch_file": '<tool name="patch_file" path="binary_search.py"><old_text>return -1</old_text><new_text>return mid</new_text></tool>',
     "delegate": '<tool>{"name":"delegate","args":{"task":"inspect README.md","max_steps":3}}</tool>',
+    "index_tree": '<tool>{"name":"index_tree","args":{"path":".","depth":2}}</tool>',
+    "index_symbol": '<tool>{"name":"index_symbol","args":{"name":"Engine"}}</tool>',
+    "index_deps": '<tool>{"name":"index_deps","args":{"path":"pkg/core.py"}}</tool>',
+    "file_summary": '<tool>{"name":"file_summary","args":{"path":"pkg/core.py"}}</tool>',
 }
+
+INDEX_TOOL_NAMES = ("index_tree", "index_symbol", "index_deps", "file_summary")
 
 
 def build_tool_registry(context):
@@ -41,6 +47,17 @@ def build_tool_registry(context):
             "contract": contract,
             "run": partial(tool_delegate, context, _validated=True),
         }
+    if getattr(context, "repo_index", None) is not None:
+        for name in INDEX_TOOL_NAMES:
+            contract = contracts[name]
+            tools[name] = {
+                "schema": contract.json_schema(),
+                "risky": contract.risky,
+                "description": contract.description,
+                "args_model": contract.args_model,
+                "contract": contract,
+                "run": partial(_INDEX_TOOL_RUNNERS[name], context, _validated=True),
+            }
     return tools
 
 
@@ -150,6 +167,33 @@ def tool_delegate(context, args, _validated=False):
     return context.spawn_delegate(data)
 
 
+def _require_repo_index(context):
+    index = getattr(context, "repo_index", None)
+    if index is None:
+        raise ValueError("repository index is unavailable")
+    return index
+
+
+def tool_index_tree(context, args, _validated=False):
+    data = dict(args) if _validated else validate_tool_call("index_tree", args, context=context).args.model_dump()
+    return _require_repo_index(context).query_tree(path=data.get("path", "."), depth=data.get("depth", 2))
+
+
+def tool_index_symbol(context, args, _validated=False):
+    data = dict(args) if _validated else validate_tool_call("index_symbol", args, context=context).args.model_dump()
+    return _require_repo_index(context).query_symbol(name=data["name"])
+
+
+def tool_index_deps(context, args, _validated=False):
+    data = dict(args) if _validated else validate_tool_call("index_deps", args, context=context).args.model_dump()
+    return _require_repo_index(context).query_deps(path=data["path"])
+
+
+def tool_file_summary(context, args, _validated=False):
+    data = dict(args) if _validated else validate_tool_call("file_summary", args, context=context).args.model_dump()
+    return _require_repo_index(context).query_file_summary(path=data["path"])
+
+
 _TOOL_RUNNERS = {
     "list_files": tool_list_files,
     "read_file": tool_read_file,
@@ -159,13 +203,25 @@ _TOOL_RUNNERS = {
     "patch_file": tool_patch_file,
 }
 
+_INDEX_TOOL_RUNNERS = {
+    "index_tree": tool_index_tree,
+    "index_symbol": tool_index_symbol,
+    "index_deps": tool_index_deps,
+    "file_summary": tool_file_summary,
+}
+
 __all__ = [
+    "INDEX_TOOL_NAMES",
     "TOOL_ARG_MODELS",
     "TOOL_EXAMPLES",
     "build_tool_registry",
     "legal_tool_names",
     "tool_delegate",
     "tool_example",
+    "tool_file_summary",
+    "tool_index_deps",
+    "tool_index_symbol",
+    "tool_index_tree",
     "tool_list_files",
     "tool_patch_file",
     "tool_read_file",

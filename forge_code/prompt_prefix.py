@@ -35,7 +35,7 @@ def tool_signature(tools):
     return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=True).encode("utf-8")).hexdigest()
 
 
-def build_prompt_prefix(workspace, tools, built_at=None, *, native_tools=False):
+def build_prompt_prefix(workspace, tools, built_at=None, *, native_tools=False, index_overview=""):
     tool_lines = []
     for name, tool in tools.items():
         contract = tool.get("contract")
@@ -59,6 +59,7 @@ def build_prompt_prefix(workspace, tools, built_at=None, *, native_tools=False):
             Rules:
             - Use tools instead of guessing about the workspace.
             - Prefer native function/tool calls when available.
+            - Prefer repository index tools for structure, symbols, and dependencies before broad listing.
             - When returning a final answer as text, keep it concise and concrete.
             - Never invent tool results.
             - If the user asks you to create or update a specific file and the path is clear, use write_file or patch_file instead of repeatedly listing files.
@@ -94,6 +95,7 @@ def build_prompt_prefix(workspace, tools, built_at=None, *, native_tools=False):
               <final>your answer</final>
             - Never invent tool results.
             - Keep answers concise and concrete.
+            - Prefer repository index tools for structure, symbols, and dependencies before broad listing.
             - If the user asks you to create or update a specific file and the path is clear, use write_file or patch_file instead of repeatedly listing files.
             - Before writing tests for existing code, read the implementation first.
             - When writing tests, match the current implementation unless the user explicitly asked you to change the code.
@@ -103,6 +105,8 @@ def build_prompt_prefix(workspace, tools, built_at=None, *, native_tools=False):
             """
         ).strip()
     example_block = f"\n\nValid response examples:\n{examples}" if examples else ""
+    overview = str(index_overview or "").strip()
+    overview_block = f"\n\n{overview}" if overview else ""
     text = textwrap.dedent(
         f"""\
         You are Forge Code, a small local coding agent working inside a local repository.
@@ -112,7 +116,7 @@ def build_prompt_prefix(workspace, tools, built_at=None, *, native_tools=False):
         Tools:
         {tool_text}{example_block}
 
-        {workspace.text()}
+        {workspace.text()}{overview_block}
         """
     ).strip()
     signature = tool_signature(tools)

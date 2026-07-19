@@ -12,6 +12,7 @@ import sys
 import textwrap
 
 from .config import load_project_env, provider_env, resolve_state_root
+from .features.repo_index import RepositoryIndex
 from .providers.clients import AnthropicCompatibleModelClient, OllamaModelClient, OpenAICompatibleModelClient
 from .runtime import ForgeCode, SessionStore
 from .workspace import WorkspaceContext, middle
@@ -50,6 +51,7 @@ HELP_DETAILS = textwrap.dedent(
     /help    Show this help message.
     /memory  Show the agent's distilled working memory.
     /session Show the path to the saved session file.
+    /index   Show repository index status (status|rebuild|verify|tree).
     /reset   Clear the current session history and memory.
     /exit    Exit the agent.
     """
@@ -224,6 +226,116 @@ def build_welcome(agent, model, host):
     return "\n".join([line, *rows, line])
 
 
+def _feature_flags_from_args(args):
+    flags = {}
+    if getattr(args, "no_repo_index", False):
+        flags["repo_index"] = False
+    return flags or None
+
+
+def format_index_status(index, *, action="status"):
+    if index is None:
+        return "Repository index: unavailable"
+    fast_ok = index.is_consistent(level="fast")
+    head = index.manifest.git_head[:12] if index.manifest.git_head else "-"
+    return "\n".join(
+        [
+            f"Repository index ({action}):",
+            f"- schema: {index.manifest.schema_version}",
+            f"- files: {index.manifest.file_count}",
+            f"- git_head: {head}",
+            f"- consistent_fast: {'yes' if fast_ok else 'no'}",
+            f"- built_at: {index.manifest.built_at or '-'}",
+            f"- updated_at: {index.manifest.updated_at or '-'}",
+            f"- store: {index.store.root}",
+        ]
+    )
+
+
+def format_index_verify(index, level="fast"):
+    if index is None:
+        return "Repository index: unavailable", 1
+    level = "full" if str(level).strip().lower() == "full" else "fast"
+    diff = index.verify_consistency(level=level)
+    lines = [
+        f"Repository index verify ({level}):",
+        f"- consistent: {'yes' if diff.is_empty() else 'no'}",
+        f"- created: {len(diff.created)}",
+        f"- modified: {len(diff.modified)}",
+        f"- deleted: {len(diff.deleted)}",
+    ]
+    for label, paths in (("created", diff.created), ("modified", diff.modified), ("deleted", diff.deleted)):
+        for path in paths[:20]:
+            lines.append(f"  - {label}: {path}")
+        if len(paths) > 20:
+            lines.append(f"  - {label}: ...(+{len(paths) - 20})")
+    return "\n".join(lines), (0 if diff.is_empty() else 1)
+
+
+def handle_index_repl(agent, user_input):
+    text = str(user_input or "").strip()
+    if text != "/index" and not text.startswith("/index "):
+        return None
+    parts = text.split()
+    action = parts[1] if len(parts) > 1 else "status"
+    if agent.repo_index is None and action not in {"rebuild", "status"}:
+        return "Repository index: disabled (start without --no-repo-index)"
+    if action in {"status", "stat"}:
+        if agent.repo_index is None:
+            return "Repository index: disabled"
+        agent.ensure_repo_index()
+        return format_index_status(agent.repo_index, action="status")
+    if action in {"rebuild", "reindex"}:
+        agent.feature_flags["repo_index"] = True
+        index = RepositoryIndex.build(agent.root)
+        agent.repo_index = index
+        agent.tools = agent._apply_tool_allowlist(agent.build_tools())
+        agent._apply_prefix_state(agent.build_prefix())
+        agent._index_reconciled_for_run = True
+        return format_index_status(index, action="rebuilt")
+    if action == "verify":
+        level = parts[2] if len(parts) > 2 else "fast"
+        if agent.repo_index is None:
+            return "Repository index: unavailable"
+        agent.ensure_repo_index()
+        text_out, _ = format_index_verify(agent.repo_index, level=level)
+        return text_out
+    if action == "tree":
+        path = parts[2] if len(parts) > 2 else "."
+        depth = 2
+        if len(parts) > 3:
+            try:
+                depth = int(parts[3])
+            except ValueError:
+                return "usage: /index tree [path] [depth]"
+        if agent.repo_index is None:
+            return "Repository index: unavailable"
+        agent.ensure_repo_index()
+        return agent.repo_index.query_tree(path=path, depth=depth)
+    return "usage: /index [status|rebuild|verify [fast|full]|tree [path] [depth]]"
+
+
+def run_index_maintenance(args, workspace):
+    exit_code = 0
+    ran = False
+    index = None
+    if getattr(args, "reindex", False):
+        index = RepositoryIndex.build(workspace.repo_root)
+        print(format_index_status(index, action="rebuilt"))
+        ran = True
+    if getattr(args, "verify_index", False):
+        if index is None:
+            index = RepositoryIndex.load(workspace.repo_root)
+        if index is None:
+            print("Repository index: missing (run --reindex first)", file=sys.stderr)
+            return 1, True
+        text_out, code = format_index_verify(index, level="fast")
+        print(text_out)
+        exit_code = max(exit_code, code)
+        ran = True
+    return exit_code, ran
+
+
 def build_agent(args):
     """根据 CLI 参数装配出一个可运行的 ForgeCode 实例。
 
@@ -247,6 +359,7 @@ def build_agent(args):
     configured_secret_names = _configured_secret_names(args)
     store = SessionStore(str(resolve_state_root(workspace.repo_root) / "sessions"))
     model = _build_model_client(args)
+    feature_flags = _feature_flags_from_args(args)
     session_id = args.resume
     if session_id == "latest":
         session_id = store.latest()
@@ -260,6 +373,7 @@ def build_agent(args):
             max_steps=args.max_steps,
             max_new_tokens=args.max_new_tokens,
             secret_env_names=configured_secret_names,
+            feature_flags=feature_flags,
         )
     return ForgeCode(
         model_client=model,
@@ -269,6 +383,7 @@ def build_agent(args):
         max_steps=args.max_steps,
         max_new_tokens=args.max_new_tokens,
         secret_env_names=configured_secret_names,
+        feature_flags=feature_flags,
     )
 
 
@@ -307,12 +422,25 @@ def build_arg_parser():
     parser.add_argument("--max-new-tokens", type=int, default=512, help="Maximum model output tokens per step.")
     parser.add_argument("--temperature", type=float, default=0.2, help="Sampling temperature sent to Ollama.")
     parser.add_argument("--top-p", type=float, default=0.9, help="Top-p sampling value sent to Ollama.")
+    parser.add_argument("--reindex", action="store_true", help="Rebuild the repository index and exit unless a prompt is given.")
+    parser.add_argument("--verify-index", action="store_true", help="Verify repository index consistency and exit unless a prompt is given.")
+    parser.add_argument("--no-repo-index", action="store_true", help="Disable repository index features for this run.")
     return parser
 
 
 def main(argv=None):
     args = build_arg_parser().parse_args(argv)
+    workspace = WorkspaceContext.build(args.cwd)
+    load_project_env(workspace.repo_root)
+    index_exit, index_ran = run_index_maintenance(args, workspace)
+    if index_ran and not args.prompt:
+        return index_exit
+
     agent = build_agent(args)
+    if index_ran and agent.repo_index is not None:
+        agent.repo_index = RepositoryIndex.load_or_build(agent.root)
+        agent.tools = agent._apply_tool_allowlist(agent.build_tools())
+        agent._apply_prefix_state(agent.build_prefix())
 
     model = getattr(agent.model_client, "model", getattr(args, "model", DEFAULT_OLLAMA_MODEL))
     host = getattr(agent.model_client, "host", getattr(agent.model_client, "base_url", getattr(args, "host", DEFAULT_OLLAMA_HOST)))
@@ -328,7 +456,7 @@ def main(argv=None):
             except RuntimeError as exc:
                 print(str(exc), file=sys.stderr)
                 return 1
-        return 0
+        return index_exit
 
     while True:
         # 交互模式：每次读取一条用户输入，交给同一个 agent，
@@ -351,6 +479,10 @@ def main(argv=None):
             continue
         if user_input == "/session":
             print(agent.session_path)
+            continue
+        index_reply = handle_index_repl(agent, user_input)
+        if index_reply is not None:
+            print(index_reply)
             continue
         if user_input == "/reset":
             agent.reset()

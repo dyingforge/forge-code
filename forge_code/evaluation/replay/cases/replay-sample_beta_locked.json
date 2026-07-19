@@ -12,10 +12,10 @@
       "current_request": 67,
       "history": 171,
       "memory": 148,
-      "prefix": 2678,
+      "prefix": 2931,
       "relevant_memory": 23
     },
-    "total_prompt_chars": 3095
+    "total_prompt_chars": 3348
   },
   "final_delivery": {
     "final_answer_digest": "sha256:ed251864987c367e9641fbdc89c1d83e9bf0fa2e3eecef8f301c79f619bfac81",
@@ -44,7 +44,8 @@
       "memory": true,
       "prompt_cache": true,
       "relevant_memory": true,
-      "replay_tape": true
+      "replay_tape": true,
+      "repo_index": true
     },
     "max_new_tokens": 512,
     "max_steps": 4,

@@ -98,6 +98,44 @@ class DelegateArgs(StrictModel):
         return value
 
 
+class IndexTreeArgs(StrictModel):
+    path: str = "."
+    depth: Annotated[StrictInt, Field(ge=1, le=8)] = 2
+
+
+class IndexSymbolArgs(StrictModel):
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def name_required(cls, value: str) -> str:
+        if not str(value).strip():
+            raise ValueError("name must not be empty")
+        return value
+
+
+class IndexDepsArgs(StrictModel):
+    path: str
+
+    @field_validator("path")
+    @classmethod
+    def path_required(cls, value: str) -> str:
+        if not str(value).strip():
+            raise ValueError("path must not be empty")
+        return value
+
+
+class FileSummaryArgs(StrictModel):
+    path: str
+
+    @field_validator("path")
+    @classmethod
+    def path_required(cls, value: str) -> str:
+        if not str(value).strip():
+            raise ValueError("path must not be empty")
+        return value
+
+
 TOOL_ARG_MODELS: dict[str, Type[StrictModel]] = {
     "list_files": ListFilesArgs,
     "read_file": ReadFileArgs,
@@ -106,6 +144,10 @@ TOOL_ARG_MODELS: dict[str, Type[StrictModel]] = {
     "write_file": WriteFileArgs,
     "patch_file": PatchFileArgs,
     "delegate": DelegateArgs,
+    "index_tree": IndexTreeArgs,
+    "index_symbol": IndexSymbolArgs,
+    "index_deps": IndexDepsArgs,
+    "file_summary": FileSummaryArgs,
 }
 
 
@@ -229,6 +271,30 @@ def tool_contracts() -> dict[str, ToolContract]:
             description="Ask a bounded read-only child agent to investigate.",
             risky=False,
             args_model=DelegateArgs,
+        ),
+        "index_tree": ToolContract(
+            name="index_tree",
+            description="Show a repository index tree for a path.",
+            risky=False,
+            args_model=IndexTreeArgs,
+        ),
+        "index_symbol": ToolContract(
+            name="index_symbol",
+            description="Look up symbols in the repository index.",
+            risky=False,
+            args_model=IndexSymbolArgs,
+        ),
+        "index_deps": ToolContract(
+            name="index_deps",
+            description="Show indexed dependencies for a file.",
+            risky=False,
+            args_model=IndexDepsArgs,
+        ),
+        "file_summary": ToolContract(
+            name="file_summary",
+            description="Show indexed file metadata and summary.",
+            risky=False,
+            args_model=FileSummaryArgs,
         ),
     }
 

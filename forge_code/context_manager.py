@@ -114,14 +114,16 @@ class ContextManager:
         checkpoint_text = ""
         if hasattr(self.agent, "render_checkpoint_text"):
             checkpoint_text = str(self.agent.render_checkpoint_text() or "").strip()
-        if checkpoint_text:
-            section_texts["prefix"] = section_texts["prefix"] + "\n\n" + checkpoint_text
         selected_notes = []
         if memory_enabled and relevant_memory_enabled and hasattr(self.agent, "memory") and hasattr(self.agent.memory, "retrieval_candidates"):
             selected_notes = self.agent.memory.retrieval_candidates(user_message, limit=RELEVANT_MEMORY_LIMIT)
 
         if not context_reduction_enabled:
-            rendered = self._render_sections_without_reduction(section_texts, selected_notes=selected_notes)
+            rendered = self._render_sections_without_reduction(
+                section_texts,
+                selected_notes=selected_notes,
+                checkpoint_text=checkpoint_text,
+            )
             prompt = self._assemble_prompt(rendered)
             metadata = self._metadata(
                 prompt=prompt,
@@ -135,7 +137,12 @@ class ContextManager:
             return prompt, metadata
 
         budgets = dict(self.section_budgets)
-        rendered = self._render_sections(section_texts, budgets, selected_notes=selected_notes)
+        rendered = self._render_sections(
+            section_texts,
+            budgets,
+            selected_notes=selected_notes,
+            checkpoint_text=checkpoint_text,
+        )
         prompt = self._assemble_prompt(rendered)
         reduction_log = []
 
@@ -163,7 +170,12 @@ class ContextManager:
                     }
                 )
                 budgets[section] = new_budget
-                rendered = self._render_sections(section_texts, budgets, selected_notes=selected_notes)
+                rendered = self._render_sections(
+                    section_texts,
+                    budgets,
+                    selected_notes=selected_notes,
+                    checkpoint_text=checkpoint_text,
+                )
                 prompt = self._assemble_prompt(rendered)
                 reduced = True
                 break
@@ -181,7 +193,7 @@ class ContextManager:
         )
         return prompt, metadata
 
-    def _render_sections_without_reduction(self, section_texts, selected_notes=None):
+    def _render_sections_without_reduction(self, section_texts, selected_notes=None, checkpoint_text=""):
         selected_notes = selected_notes or []
         relevant_lines = ["Relevant memory:"]
         if selected_notes:
@@ -191,8 +203,9 @@ class ContextManager:
         relevant_raw = "\n".join(relevant_lines)
         history = list(getattr(self.agent, "session", {}).get("history", []))
         history_raw = self._raw_history_text(history)
+        prefix_render = self._render_prefix_section(section_texts["prefix"], checkpoint_text, budget=None)
         return {
-            "prefix": SectionRender(raw=section_texts["prefix"], budget=len(section_texts["prefix"]), rendered=section_texts["prefix"], details={}),
+            "prefix": prefix_render,
             "memory": SectionRender(raw=section_texts["memory"], budget=len(section_texts["memory"]), rendered=section_texts["memory"], details={}),
             "relevant_memory": SectionRender(
                 raw=relevant_raw,
@@ -223,7 +236,7 @@ class ContextManager:
         floors.update(self._section_floor_overrides)
         return floors
 
-    def _render_sections(self, section_texts, budgets, selected_notes=None):
+    def _render_sections(self, section_texts, budgets, selected_notes=None, checkpoint_text=""):
         rendered = {}
         for section in SECTION_ORDER:
             budget = budgets.get(section)
@@ -234,11 +247,52 @@ class ContextManager:
                 rendered[section] = self._render_relevant_memory(selected_notes or [], int(budget or 0))
             elif section == "history":
                 rendered[section] = self._render_history_section(int(budget or 0))
+            elif section == "prefix":
+                rendered[section] = self._render_prefix_section(
+                    section_texts["prefix"],
+                    checkpoint_text,
+                    budget=int(budget) if budget is not None else None,
+                )
             else:
                 raw = section_texts[section]
                 rendered_text = _tail_clip(raw, int(budget)) if budget is not None else raw
                 rendered[section] = SectionRender(raw=raw, budget=int(budget) if budget is not None else 0, rendered=rendered_text, details={})
         return rendered
+
+    def _render_prefix_section(self, prefix_text, checkpoint_text, budget=None):
+        prefix_text = str(prefix_text or "")
+        checkpoint_text = str(checkpoint_text or "").strip()
+        if checkpoint_text:
+            raw = prefix_text + "\n\n" + checkpoint_text
+        else:
+            raw = prefix_text
+        if budget is None:
+            return SectionRender(raw=raw, budget=len(raw), rendered=raw, details={"checkpoint_chars": len(checkpoint_text)})
+        budget = int(budget)
+        if not checkpoint_text:
+            return SectionRender(
+                raw=raw,
+                budget=budget,
+                rendered=_tail_clip(prefix_text, budget),
+                details={"checkpoint_chars": 0},
+            )
+        separator = "\n\n"
+        reserved = len(checkpoint_text) + len(separator)
+        if reserved >= budget:
+            return SectionRender(
+                raw=raw,
+                budget=budget,
+                rendered=_tail_clip(checkpoint_text, budget),
+                details={"checkpoint_chars": len(checkpoint_text)},
+            )
+        rendered_prefix = _tail_clip(prefix_text, budget - reserved)
+        rendered = rendered_prefix + separator + checkpoint_text
+        return SectionRender(
+            raw=raw,
+            budget=budget,
+            rendered=rendered,
+            details={"checkpoint_chars": len(checkpoint_text)},
+        )
 
     def _render_relevant_memory(self, selected_notes, budget):
         header = "Relevant memory:"
@@ -406,13 +460,18 @@ class ContextManager:
 
     def _reusable_file_summary(self, path):
         memory = getattr(self.agent, "memory", None)
-        if memory is None or not hasattr(memory, "to_dict"):
-            return ""
-        snapshot = memory.to_dict()
-        summary = snapshot.get("file_summaries", {}).get(str(path), {})
-        if not summary:
-            return ""
-        return str(summary.get("summary", "")).strip()
+        if memory is not None and hasattr(memory, "to_dict"):
+            snapshot = memory.to_dict()
+            summary = snapshot.get("file_summaries", {}).get(str(path), {})
+            text = str(summary.get("summary", "")).strip()
+            if text:
+                return text
+        repo_index = getattr(self.agent, "repo_index", None)
+        if repo_index is not None and hasattr(repo_index, "get_file_summary"):
+            payload = repo_index.get_file_summary(path)
+            if payload and payload.get("summary"):
+                return str(payload["summary"]).strip()
+        return ""
 
     def _summarize_old_tool_item(self, item):
         if item["name"] == "run_shell":
